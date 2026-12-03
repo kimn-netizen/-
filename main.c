@@ -29,6 +29,7 @@ static int player_credit[MAX_PLAYER];
 static int player_position[MAX_PLAYER];
 static int player_isExperiment[MAX_PLAYER];   //실험중 상태 (0:아님, 1:실험중)
 static int player_expThreshold[MAX_PLAYER];   //실험 성공 기준값 (주사위 눈 1~MAX_DIE)
+static int player_isGraduated[MAX_PLAYER];    //졸업 여부 (0:아님, 1:졸업)
 
 
 //function prototypes
@@ -69,7 +70,43 @@ void generatePlayers(int n, int initEnergy)
         player_position[i] = 0; //집(0번 노드)에서 시작
         player_isExperiment[i] = 0;
         player_expThreshold[i] = 0;
+        player_isGraduated[i] = 0;
     }
+}
+
+//check if any player is graduated (졸업한 플레이어 번호, 없으면 -1)
+int isGraduated(void)
+{
+    int i;
+
+    for (i=0;i<player_nr;i++)
+    {
+        if (player_isGraduated[i])
+            return i;
+    }
+    return -1;
+}
+
+//print all the grade history of the player : 수강한 강의 이름, 학점, 성적
+void printGrades(int player)
+{
+    int i;
+    int len = smmdb_len(LISTNO_OFFSET_GRADE + player);
+
+    printf("\n------------- %s's grade history -------------\n", player_name[player]);
+    if (len == 0)
+        printf("  (no lecture taken)\n");
+
+    for (i=0;i<len;i++)
+    {
+        void* gradePtr = smmdb_getData(LISTNO_OFFSET_GRADE + player, i);
+        printf("  %-16s credit %2i, grade %s\n",
+               smmObj_getObjectName(gradePtr),
+               smmObj_getObjectCredit(gradePtr),
+               smmObj_getGradeName(smmObj_getObjectGrade(gradePtr)));
+    }
+    printf("  total credit : %i\n", player_credit[player]);
+    printf("----------------------------------------------\n");
 }
 
 //print all player status at the beginning of each turn
@@ -103,15 +140,14 @@ int rolldie(int player)
     if (c != '\n')
         clearInputBuffer();
 
-    if (c == 'g')
-    {
-        //TODO (step 6) : printGrades(player);
-    }
+    if (c == 'g' || c == 'G')
+        printGrades(player);
 
     return (rand()%MAX_DIE + 1);
 }
 
 //make player go "step" steps on the board : 거치는 노드 이름을 모두 출력, 집을 지나면 에너지 보충
+//(check if player is graduated : 졸업 학점 이상으로 집에 도착하거나 지나가면 그 자리에서 졸업)
 void goForward(int player, int step)
 {
     int i;
@@ -128,6 +164,14 @@ void goForward(int player, int step)
         //집(0번 노드)에 들어서는 순간 보충 에너지를 더함
         if (player_position[player] == 0)
         {
+            if (player_credit[player] >= GRADUATE_CREDIT)
+            {
+                //졸업 : 이동을 멈추고 집에서 게임 종료
+                player_isGraduated[player] = 1;
+                printf("\n");
+                return;
+            }
+
             player_energy[player] += smmObj_getObjectEnergy(homePtr);
             printf("(energy +%i)", smmObj_getObjectEnergy(homePtr));
         }
@@ -488,7 +532,7 @@ int main(int argc, const char * argv[]) {
 
     //3. SM Marble game starts ---------------------------------------------------------------------------------
     turn = 0;
-    while (1) //TODO (step 6) : is anybody graduated?
+    while (isGraduated() < 0) //is anybody graduated?
     {
         int die_result;
         void* nodePtr;
@@ -514,6 +558,8 @@ int main(int argc, const char * argv[]) {
         {
             //4-3. go forward
             goForward(turn, die_result);
+            if (player_isGraduated[turn])
+                break; //졸업 → 게임 즉시 종료
 
             //4-4. take action at the destination node of the board
             nodePtr = smmdb_getData(LISTNO_NODE, player_position[turn]);
@@ -525,6 +571,15 @@ int main(int argc, const char * argv[]) {
 
         //4-5. next turn
         turn = (turn + 1) % player_nr;
+    }
+
+    //5. game end : 졸업한 플레이어의 수강 이력 출력 ------------------------------------------------------------
+    if ((i = isGraduated()) >= 0)
+    {
+        printf("\n******************************************************\n");
+        printf("  GAME OVER! %s graduated with %i credits!\n", player_name[i], player_credit[i]);
+        printf("******************************************************\n");
+        printGrades(i);
     }
 
     return 0;
