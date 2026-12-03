@@ -1,0 +1,239 @@
+//
+//  main.c
+//  SMMarble
+//
+//  Created by Juyeop Kim on 2023/11/05.
+//
+
+#include <time.h>
+#include <string.h>
+#include "smm_object.h"
+#include "smm_database.h"
+#include "smm_common.h"
+
+#define BOARDFILEPATH "marbleBoardConfig.txt"
+#define FOODFILEPATH "marbleFoodConfig.txt"
+#define FESTFILEPATH "marbleFestivalConfig.txt"
+
+
+//board configuration parameters
+static int board_nr;
+static int food_nr;
+static int festival_nr;
+
+//player information (구조체는 smm_object.c에서만 정의 가능하므로 배열로 관리)
+static int player_nr;
+static char player_name[MAX_PLAYER][MAX_CHARNAME];
+static int player_energy[MAX_PLAYER];
+static int player_credit[MAX_PLAYER];
+static int player_position[MAX_PLAYER];
+
+
+//function prototypes
+#if 0
+int isGraduated(void); //check if any player is graduated
+void generatePlayers(int n, int initEnergy); //generate a new player
+void printGrades(int player); //print grade history of the player
+void goForward(int player, int step); //make player go "step" steps on the board (check if player is graduated)
+void printPlayerStatus(void); //print all player status at the beginning of each turn
+float calcAverageGrade(int player); //calculate average grade of the player
+smmGrade_e takeLecture(int player, char *lectureName, int credit); //take the lecture (insert a grade of the player)
+void* findGrade(int player, char *lectureName); //find the grade from the player's grade history
+void printGrades(int player); //print all the grade history of the player
+#endif
+
+
+//입력 버퍼에 남은 문자를 줄 끝까지 비움 (fflush(stdin)은 표준 C에서 동작이 정의되지 않음)
+static void clearInputBuffer(void)
+{
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF);
+}
+
+//generate n players : 이름 입력, 에너지는 집 노드의 보충 에너지로 초기화
+void generatePlayers(int n, int initEnergy)
+{
+    int i;
+
+    for (i=0;i<n;i++)
+    {
+        printf("Input player %i's name: ", i+1);
+        if (scanf("%199s", player_name[i]) != 1)
+            strcpy(player_name[i], "unknown");
+        clearInputBuffer();
+
+        player_energy[i] = initEnergy;
+        player_credit[i] = 0;
+        player_position[i] = 0; //집(0번 노드)에서 시작
+    }
+}
+
+
+
+int main(int argc, const char * argv[]) {
+
+    FILE* fp;
+    char name[MAX_CHARNAME];
+    int type;
+    int credit;
+    int energy;
+    int i;
+
+    board_nr = 0;
+    food_nr = 0;
+    festival_nr = 0;
+
+    srand((unsigned int)time(NULL));
+
+
+    //1. import parameters ---------------------------------------------------------------------------------
+    //1-1. boardConfig
+    if ((fp = fopen(BOARDFILEPATH,"r")) == NULL)
+    {
+        printf("[ERROR] failed to open %s. This file should be in the same directory of SMMarble.exe.\n", BOARDFILEPATH);
+        getchar();
+        return -1;
+    }
+
+    printf("Reading board component......\n");
+    while (4 == fscanf(fp, "%199s %i %i %i", name, &type, &credit, &energy)) //read a node parameter set
+    {
+        void* nodePtr;
+
+        if (type < 0 || type >= SMMNODE_TYPE_MAX)
+        {
+            printf("[ERROR] invalid node type %i (%s)\n", type, name);
+            fclose(fp);
+            return -1;
+        }
+
+        //store the parameter set
+        nodePtr = smmObj_genObject(name, type, credit, energy, 0);
+        if (smmdb_addTail(LISTNO_NODE, nodePtr) != 0)
+        {
+            fclose(fp);
+            return -1;
+        }
+    }
+    fclose(fp);
+
+    board_nr = smmdb_len(LISTNO_NODE);
+    printf("Total number of board nodes : %i\n", board_nr);
+
+    //첫번째 노드는 반드시 집이어야 함
+    if (board_nr == 0 || smmObj_getObjectType(smmdb_getData(LISTNO_NODE, 0)) != SMMNODE_TYPE_HOME)
+    {
+        printf("[ERROR] the first node of the board must be home!\n");
+        return -1;
+    }
+
+    for (i=0;i<board_nr;i++)
+    {
+        void* nodePtr = smmdb_getData(LISTNO_NODE, i);
+        printf("=> %2i. %-16s (%-10s), credit:%2i, energy:%2i\n", i,
+               smmObj_getObjectName(nodePtr),
+               smmObj_getTypeName(smmObj_getObjectType(nodePtr)),
+               smmObj_getObjectCredit(nodePtr),
+               smmObj_getObjectEnergy(nodePtr));
+    }
+
+
+    //1-2. food card config
+    if ((fp = fopen(FOODFILEPATH,"r")) == NULL)
+    {
+        printf("[ERROR] failed to open %s. This file should be in the same directory of SMMarble.exe.\n", FOODFILEPATH);
+        return -1;
+    }
+
+    printf("\n\nReading food card component......\n");
+    while (2 == fscanf(fp, "%199s %i", name, &energy)) //read a food parameter set
+    {
+        //store the parameter set (음식카드 : 이름 + 보충 에너지)
+        if (smmdb_addTail(LISTNO_FOODCARD, smmObj_genObject(name, 0, 0, energy, 0)) != 0)
+        {
+            fclose(fp);
+            return -1;
+        }
+    }
+    fclose(fp);
+
+    food_nr = smmdb_len(LISTNO_FOODCARD);
+    printf("Total number of food cards : %i\n", food_nr);
+
+    for (i=0;i<food_nr;i++)
+    {
+        void* foodPtr = smmdb_getData(LISTNO_FOODCARD, i);
+        printf("=> %2i. %-16s energy:%2i\n", i,
+               smmObj_getObjectName(foodPtr),
+               smmObj_getObjectEnergy(foodPtr));
+    }
+
+
+    //1-3. festival card config
+    if ((fp = fopen(FESTFILEPATH,"r")) == NULL)
+    {
+        printf("[ERROR] failed to open %s. This file should be in the same directory of SMMarble.exe.\n", FESTFILEPATH);
+        return -1;
+    }
+
+    printf("\n\nReading festival card component......\n");
+    while (1 == fscanf(fp, "%199s", name)) //read a festival card string (띄어쓰기 없는 문자열)
+    {
+        //store the parameter set (축제카드 : 미션 내용)
+        if (smmdb_addTail(LISTNO_FESTCARD, smmObj_genObject(name, 0, 0, 0, 0)) != 0)
+        {
+            fclose(fp);
+            return -1;
+        }
+    }
+    fclose(fp);
+
+    festival_nr = smmdb_len(LISTNO_FESTCARD);
+    printf("Total number of festival cards : %i\n", festival_nr);
+
+    for (i=0;i<festival_nr;i++)
+    {
+        printf("=> %2i. %s\n", i, smmObj_getObjectName(smmdb_getData(LISTNO_FESTCARD, i)));
+    }
+
+
+    //2. Player configuration ---------------------------------------------------------------------------------
+    printf("\n\n");
+    do
+    {
+        int result;
+
+        //input player number to player_nr
+        printf("Input player number (1~%i): ", MAX_PLAYER);
+        result = scanf("%d", &player_nr);
+        if (result == EOF)
+            return -1;
+        if (result != 1)
+            player_nr = 0; //숫자가 아닌 입력
+        clearInputBuffer();
+
+        if (player_nr <= 0 || player_nr > MAX_PLAYER)
+            printf("[ERROR] player number should be 1~%i\n", MAX_PLAYER);
+    }
+    while (player_nr <= 0 || player_nr > MAX_PLAYER);
+
+    //시작 에너지 = 집 노드(0번)의 보충 에너지
+    generatePlayers(player_nr, smmObj_getObjectEnergy(smmdb_getData(LISTNO_NODE, 0)));
+
+    printf("\n%i players are generated.\n", player_nr);
+    for (i=0;i<player_nr;i++)
+    {
+        printf("=> %s : position %i (%s), credit %i, energy %i\n",
+               player_name[i],
+               player_position[i],
+               smmObj_getObjectName(smmdb_getData(LISTNO_NODE, player_position[i])),
+               player_credit[i],
+               player_energy[i]);
+    }
+
+
+    //3. SM Marble game starts ---------------------------------------------------------------------------------
+    //TODO (step 3~)
+
+    return 0;
+}
