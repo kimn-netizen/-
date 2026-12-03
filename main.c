@@ -402,7 +402,6 @@ int main(int argc, const char * argv[]) {
         return -1;
     }
 
-    printf("Reading board component......\n");
     while (4 == fscanf(fp, "%199s %i %i %i", name, &type, &credit, &energy)) //read a node parameter set
     {
         void* nodePtr;
@@ -425,23 +424,12 @@ int main(int argc, const char * argv[]) {
     fclose(fp);
 
     board_nr = smmdb_len(LISTNO_NODE);
-    printf("Total number of board nodes : %i\n", board_nr);
 
     //첫번째 노드는 반드시 집이어야 함
     if (board_nr == 0 || smmObj_getObjectType(smmdb_getData(LISTNO_NODE, 0)) != SMMNODE_TYPE_HOME)
     {
         printf("[ERROR] the first node of the board must be home!\n");
         return -1;
-    }
-
-    for (i=0;i<board_nr;i++)
-    {
-        void* nodePtr = smmdb_getData(LISTNO_NODE, i);
-        printf("=> %2i. %-16s (%-10s), credit:%2i, energy:%2i\n", i,
-               smmObj_getObjectName(nodePtr),
-               smmObj_getTypeName(smmObj_getObjectType(nodePtr)),
-               smmObj_getObjectCredit(nodePtr),
-               smmObj_getObjectEnergy(nodePtr));
     }
 
 
@@ -452,7 +440,6 @@ int main(int argc, const char * argv[]) {
         return -1;
     }
 
-    printf("\n\nReading food card component......\n");
     while (2 == fscanf(fp, "%199s %i", name, &energy)) //read a food parameter set
     {
         //store the parameter set (음식카드 : 이름 + 보충 에너지)
@@ -465,15 +452,6 @@ int main(int argc, const char * argv[]) {
     fclose(fp);
 
     food_nr = smmdb_len(LISTNO_FOODCARD);
-    printf("Total number of food cards : %i\n", food_nr);
-
-    for (i=0;i<food_nr;i++)
-    {
-        void* foodPtr = smmdb_getData(LISTNO_FOODCARD, i);
-        printf("=> %2i. %-16s energy:%2i\n", i,
-               smmObj_getObjectName(foodPtr),
-               smmObj_getObjectEnergy(foodPtr));
-    }
 
 
     //1-3. festival card config
@@ -483,7 +461,6 @@ int main(int argc, const char * argv[]) {
         return -1;
     }
 
-    printf("\n\nReading festival card component......\n");
     while (1 == fscanf(fp, "%199s", name)) //read a festival card string (띄어쓰기 없는 문자열)
     {
         //store the parameter set (축제카드 : 미션 내용)
@@ -496,16 +473,10 @@ int main(int argc, const char * argv[]) {
     fclose(fp);
 
     festival_nr = smmdb_len(LISTNO_FESTCARD);
-    printf("Total number of festival cards : %i\n", festival_nr);
-
-    for (i=0;i<festival_nr;i++)
-    {
-        printf("=> %2i. %s\n", i, smmObj_getObjectName(smmdb_getData(LISTNO_FESTCARD, i)));
-    }
 
 
     //2. Player configuration ---------------------------------------------------------------------------------
-    printf("\n\n");
+    printf("=============== Sookmyung Marble ===============\n");
     do
     {
         int result;
