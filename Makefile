@@ -1,4 +1,5 @@
-TARGET = program          # .exe 없음 (Windows는 program.exe)
+# Windows에서 gcc는 실행 파일에 .exe를 붙이므로 이름에 .exe까지 적어야 make가 파일을 인식함
+TARGET = marble.exe
 SRCS = main.c smm_object.c smm_database.c
 OBJS = $(SRCS:.c=.o)
 CC = gcc
