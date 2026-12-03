@@ -133,6 +133,148 @@ void goForward(int player, int step)
     printf("\n");
 }
 
+//find the grade from the player's grade history (없으면 NULL)
+void* findGrade(int player, const char* lectureName)
+{
+    int i;
+    int len = smmdb_len(LISTNO_OFFSET_GRADE + player);
+
+    for (i=0;i<len;i++)
+    {
+        void* gradePtr = smmdb_getData(LISTNO_OFFSET_GRADE + player, i);
+        if (strcmp(smmObj_getObjectName(gradePtr), lectureName) == 0)
+            return gradePtr;
+    }
+    return NULL;
+}
+
+//take the lecture : 성적을 랜덤으로 정하고, 수강 이력(grade list)에 추가
+int takeLecture(int player, void* lecturePtr)
+{
+    int grade = rand() % SMMNODE_GRADE_MAX;
+    void* gradePtr = smmObj_genObject(smmObj_getObjectName(lecturePtr),
+                                      smmObj_getObjectType(lecturePtr),
+                                      smmObj_getObjectCredit(lecturePtr),
+                                      smmObj_getObjectEnergy(lecturePtr),
+                                      grade);
+
+    if (smmdb_addTail(LISTNO_OFFSET_GRADE + player, gradePtr) != 0)
+        return -1;
+
+    player_credit[player] += smmObj_getObjectCredit(lecturePtr);
+    player_energy[player] -= smmObj_getObjectEnergy(lecturePtr);
+
+    return grade;
+}
+
+//ask the player whether to take(1) or drop(0) the lecture
+static int askTakeLecture(int player)
+{
+    int c;
+
+    while (1)
+    {
+        printf("%s, take the lecture? (t: take / d: drop) : ", player_name[player]);
+        c = getchar();
+        if (c == EOF)
+            return 0;
+        if (c != '\n')
+            clearInputBuffer();
+
+        if (c == 't' || c == 'T')
+            return 1;
+        if (c == 'd' || c == 'D')
+            return 0;
+        printf("[ERROR] please input t or d\n");
+    }
+}
+
+//action code when a player stays at a node
+void actionNode(int player)
+{
+    void* nodePtr = smmdb_getData(LISTNO_NODE, player_position[player]);
+    int type = smmObj_getObjectType(nodePtr);
+    int energy = smmObj_getObjectEnergy(nodePtr);
+
+    switch(type)
+    {
+        //강의 : 에너지가 충분하고 이전에 듣지 않은 강의면 수강/드랍 선택
+        case SMMNODE_TYPE_LECTURE:
+        {
+            int grade;
+
+            printf("-> lecture %s (credit %i, energy %i)\n", smmObj_getObjectName(nodePtr),
+                   smmObj_getObjectCredit(nodePtr), energy);
+
+            if (findGrade(player, smmObj_getObjectName(nodePtr)) != NULL)
+            {
+                printf("-> %s already took this lecture.\n", player_name[player]);
+                break;
+            }
+            if (player_energy[player] < energy)
+            {
+                printf("-> %s doesn't have enough energy (%i < %i).\n",
+                       player_name[player], player_energy[player], energy);
+                break;
+            }
+            if (askTakeLecture(player) == 0)
+            {
+                printf("-> %s dropped the lecture.\n", player_name[player]);
+                break;
+            }
+
+            grade = takeLecture(player, nodePtr);
+            if (grade >= 0)
+                printf("-> %s took the lecture! grade : %s (credit %i, energy %i)\n",
+                       player_name[player], smmObj_getGradeName(grade),
+                       player_credit[player], player_energy[player]);
+            break;
+        }
+
+        //식당 : 보충 에너지만큼 더함
+        case SMMNODE_TYPE_RESTAURANT:
+            player_energy[player] += energy;
+            printf("-> %s ate at %s. energy +%i (energy %i)\n", player_name[player],
+                   smmObj_getObjectName(nodePtr), energy, player_energy[player]);
+            break;
+
+        //보충 찬스 : 음식카드를 랜덤으로 한 장 골라 에너지를 더함
+        case SMMNODE_TYPE_FOODCHANCE:
+        {
+            void* foodPtr;
+
+            if (food_nr == 0)
+                break;
+            foodPtr = smmdb_getData(LISTNO_FOODCARD, rand() % food_nr);
+            player_energy[player] += smmObj_getObjectEnergy(foodPtr);
+            printf("-> %s picked a food card : %s! energy %+i (energy %i)\n", player_name[player],
+                   smmObj_getObjectName(foodPtr), smmObj_getObjectEnergy(foodPtr), player_energy[player]);
+            break;
+        }
+
+        //축제 : 축제카드를 랜덤으로 한 장 골라 미션 수행
+        case SMMNODE_TYPE_FESTIVAL:
+        {
+            int c;
+
+            if (festival_nr == 0)
+                break;
+            printf("-> %s picked a festival card. MISSION : %s\n", player_name[player],
+                   smmObj_getObjectName(smmdb_getData(LISTNO_FESTCARD, rand() % festival_nr)));
+            printf("   Press Enter when the mission is done: ");
+            c = getchar();
+            if (c != '\n' && c != EOF)
+                clearInputBuffer();
+            break;
+        }
+
+        //실험실, 실험 : TODO (step 5)
+        //집 : 에너지 보충은 goForward()에서 처리
+        default:
+            break;
+    }
+}
+
 
 
 int main(int argc, const char * argv[]) {
@@ -316,7 +458,7 @@ int main(int argc, const char * argv[]) {
         printf("%s arrived at %s (%s)\n", player_name[turn],
                smmObj_getObjectName(nodePtr),
                smmObj_getTypeName(smmObj_getObjectType(nodePtr)));
-        //TODO (step 4) : actionNode(turn);
+        actionNode(turn);
 
         //4-5. next turn
         turn = (turn + 1) % player_nr;
