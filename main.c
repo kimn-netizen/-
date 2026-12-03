@@ -28,6 +28,7 @@ static int player_energy[MAX_PLAYER];
 static int player_credit[MAX_PLAYER];
 static int player_position[MAX_PLAYER];
 static int player_isExperiment[MAX_PLAYER];   //실험중 상태 (0:아님, 1:실험중)
+static int player_expThreshold[MAX_PLAYER];   //실험 성공 기준값 (주사위 눈 1~MAX_DIE)
 
 
 //function prototypes
@@ -67,6 +68,7 @@ void generatePlayers(int n, int initEnergy)
         player_credit[i] = 0;
         player_position[i] = 0; //집(0번 노드)에서 시작
         player_isExperiment[i] = 0;
+        player_expThreshold[i] = 0;
     }
 }
 
@@ -189,6 +191,40 @@ static int askTakeLecture(int player)
     }
 }
 
+//find the laboratory node index (없으면 -1)
+static int findLabNode(void)
+{
+    int i;
+
+    for (i=0;i<board_nr;i++)
+    {
+        if (smmObj_getObjectType(smmdb_getData(LISTNO_NODE, i)) == SMMNODE_TYPE_LABORATORY)
+            return i;
+    }
+    return -1;
+}
+
+//try an experiment : 시도마다 실험실의 소요 에너지를 쓰고, 주사위가 기준값 이상이면 실험 종료
+void doExperiment(int player, int die)
+{
+    void* labPtr = smmdb_getData(LISTNO_NODE, player_position[player]);
+    int cost = smmObj_getObjectEnergy(labPtr);
+
+    player_energy[player] -= cost;
+    printf("-> experiment at %s : die %i (threshold %i), energy -%i (energy %i)\n",
+           smmObj_getObjectName(labPtr), die, player_expThreshold[player], cost, player_energy[player]);
+
+    if (die >= player_expThreshold[player])
+    {
+        player_isExperiment[player] = 0;
+        printf("-> experiment succeeded! %s can move from the next turn.\n", player_name[player]);
+    }
+    else
+    {
+        printf("-> experiment failed... %s stays in the laboratory.\n", player_name[player]);
+    }
+}
+
 //action code when a player stays at a node
 void actionNode(int player)
 {
@@ -268,7 +304,26 @@ void actionNode(int player)
             break;
         }
 
-        //실험실, 실험 : TODO (step 5)
+        //실험 : 실험중 상태로 전환, 성공 기준값을 랜덤으로 정하고 실험실로 이동
+        case SMMNODE_TYPE_GOTOLAB:
+        {
+            int lab = findLabNode();
+
+            if (lab < 0)
+            {
+                printf("-> there is no laboratory on the board.\n");
+                break;
+            }
+
+            player_isExperiment[player] = 1;
+            player_expThreshold[player] = rand() % MAX_DIE + 1;
+            player_position[player] = lab;
+            printf("-> %s goes to %s for an experiment! (success threshold : %i)\n", player_name[player],
+                   smmObj_getObjectName(smmdb_getData(LISTNO_NODE, lab)), player_expThreshold[player]);
+            break;
+        }
+
+        //실험실 : 단순히 머무르는 것만으로는 아무 일도 없음 (실험 시도는 doExperiment()에서 처리)
         //집 : 에너지 보충은 goForward()에서 처리
         default:
             break;
@@ -441,7 +496,7 @@ int main(int argc, const char * argv[]) {
         //4-1. initial printing
         printPlayerStatus();
 
-        //4-2. die rolling (TODO step 5 : if not in experiment)
+        //4-2. die rolling
         die_result = rolldie(turn);
         if (die_result < 0)
         {
@@ -450,15 +505,23 @@ int main(int argc, const char * argv[]) {
         }
         printf("die result : %i\n", die_result);
 
-        //4-3. go forward
-        goForward(turn, die_result);
+        if (player_isExperiment[turn])
+        {
+            //실험중이면 이동하지 않고 실험 시도
+            doExperiment(turn, die_result);
+        }
+        else
+        {
+            //4-3. go forward
+            goForward(turn, die_result);
 
-        //4-4. take action at the destination node of the board
-        nodePtr = smmdb_getData(LISTNO_NODE, player_position[turn]);
-        printf("%s arrived at %s (%s)\n", player_name[turn],
-               smmObj_getObjectName(nodePtr),
-               smmObj_getTypeName(smmObj_getObjectType(nodePtr)));
-        actionNode(turn);
+            //4-4. take action at the destination node of the board
+            nodePtr = smmdb_getData(LISTNO_NODE, player_position[turn]);
+            printf("%s arrived at %s (%s)\n", player_name[turn],
+                   smmObj_getObjectName(nodePtr),
+                   smmObj_getTypeName(smmObj_getObjectType(nodePtr)));
+            actionNode(turn);
+        }
 
         //4-5. next turn
         turn = (turn + 1) % player_nr;
