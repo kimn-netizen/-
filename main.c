@@ -27,6 +27,7 @@ static char player_name[MAX_PLAYER][MAX_CHARNAME];
 static int player_energy[MAX_PLAYER];
 static int player_credit[MAX_PLAYER];
 static int player_position[MAX_PLAYER];
+static int player_isExperiment[MAX_PLAYER];   //실험중 상태 (0:아님, 1:실험중)
 
 
 //function prototypes
@@ -65,7 +66,71 @@ void generatePlayers(int n, int initEnergy)
         player_energy[i] = initEnergy;
         player_credit[i] = 0;
         player_position[i] = 0; //집(0번 노드)에서 시작
+        player_isExperiment[i] = 0;
     }
+}
+
+//print all player status at the beginning of each turn
+void printPlayerStatus(void)
+{
+    int i;
+
+    printf("\n========================== PLAYER STATUS ==========================\n");
+    for (i=0;i<player_nr;i++)
+    {
+        printf("%-12s : position %2i (%-16s), %-14s, credit %3i, energy %3i\n",
+               player_name[i],
+               player_position[i],
+               smmObj_getObjectName(smmdb_getData(LISTNO_NODE, player_position[i])),
+               player_isExperiment[i] ? "in experiment" : "-",
+               player_credit[i],
+               player_energy[i]);
+    }
+    printf("===================================================================\n");
+}
+
+//roll a die (return -1 if input is closed)
+int rolldie(int player)
+{
+    int c;
+
+    printf("%s's turn. Press Enter to roll a die (press g to see grade): ", player_name[player]);
+    c = getchar();
+    if (c == EOF)
+        return -1;
+    if (c != '\n')
+        clearInputBuffer();
+
+    if (c == 'g')
+    {
+        //TODO (step 6) : printGrades(player);
+    }
+
+    return (rand()%MAX_DIE + 1);
+}
+
+//make player go "step" steps on the board : 거치는 노드 이름을 모두 출력, 집을 지나면 에너지 보충
+void goForward(int player, int step)
+{
+    int i;
+    void* homePtr = smmdb_getData(LISTNO_NODE, 0);
+
+    printf("%s moves : %s", player_name[player],
+           smmObj_getObjectName(smmdb_getData(LISTNO_NODE, player_position[player])));
+
+    for (i=0;i<step;i++)
+    {
+        player_position[player] = (player_position[player] + 1) % board_nr;
+        printf(" -> %s", smmObj_getObjectName(smmdb_getData(LISTNO_NODE, player_position[player])));
+
+        //집(0번 노드)에 들어서는 순간 보충 에너지를 더함
+        if (player_position[player] == 0)
+        {
+            player_energy[player] += smmObj_getObjectEnergy(homePtr);
+            printf("(energy +%i)", smmObj_getObjectEnergy(homePtr));
+        }
+    }
+    printf("\n");
 }
 
 
@@ -78,6 +143,7 @@ int main(int argc, const char * argv[]) {
     int credit;
     int energy;
     int i;
+    int turn;
 
     board_nr = 0;
     food_nr = 0;
@@ -221,19 +287,40 @@ int main(int argc, const char * argv[]) {
     generatePlayers(player_nr, smmObj_getObjectEnergy(smmdb_getData(LISTNO_NODE, 0)));
 
     printf("\n%i players are generated.\n", player_nr);
-    for (i=0;i<player_nr;i++)
-    {
-        printf("=> %s : position %i (%s), credit %i, energy %i\n",
-               player_name[i],
-               player_position[i],
-               smmObj_getObjectName(smmdb_getData(LISTNO_NODE, player_position[i])),
-               player_credit[i],
-               player_energy[i]);
-    }
 
 
     //3. SM Marble game starts ---------------------------------------------------------------------------------
-    //TODO (step 3~)
+    turn = 0;
+    while (1) //TODO (step 6) : is anybody graduated?
+    {
+        int die_result;
+        void* nodePtr;
+
+        //4-1. initial printing
+        printPlayerStatus();
+
+        //4-2. die rolling (TODO step 5 : if not in experiment)
+        die_result = rolldie(turn);
+        if (die_result < 0)
+        {
+            printf("\n[INFO] input is closed. game is stopped.\n");
+            break;
+        }
+        printf("die result : %i\n", die_result);
+
+        //4-3. go forward
+        goForward(turn, die_result);
+
+        //4-4. take action at the destination node of the board
+        nodePtr = smmdb_getData(LISTNO_NODE, player_position[turn]);
+        printf("%s arrived at %s (%s)\n", player_name[turn],
+               smmObj_getObjectName(nodePtr),
+               smmObj_getTypeName(smmObj_getObjectType(nodePtr)));
+        //TODO (step 4) : actionNode(turn);
+
+        //4-5. next turn
+        turn = (turn + 1) % player_nr;
+    }
 
     return 0;
 }
