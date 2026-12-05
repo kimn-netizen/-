@@ -117,15 +117,31 @@ void printPlayerStatus(void)
     printf("\n========================== PLAYER STATUS ==========================\n");
     for (i=0;i<player_nr;i++)
     {
-        printf("%-12s : position %2i (%-16s), %-14s, credit %3i, energy %3i\n",
+        printf("%-12s : position %2i (%-16s), credit %3i, energy %3i",
                player_name[i],
                player_position[i],
                smmObj_getObjectName(smmdb_getData(LISTNO_NODE, player_position[i])),
-               player_isExperiment[i] ? "in experiment" : "-",
                player_credit[i],
                player_energy[i]);
+
+        //실험중일 때만 실험 상태 표시
+        if (player_isExperiment[i])
+            printf("  [in experiment, threshold %i]", player_expThreshold[i]);
+        printf("\n");
     }
     printf("===================================================================\n");
+}
+
+//Enter 입력을 기다림 (입력이 끝났으면 -1)
+static int waitEnter(void)
+{
+    int c = getchar();
+
+    if (c == EOF)
+        return -1;
+    if (c != '\n')
+        clearInputBuffer();
+    return c;
 }
 
 //roll a die (return -1 if input is closed)
@@ -133,15 +149,18 @@ int rolldie(int player)
 {
     int c;
 
-    printf("%s's turn. Press Enter to roll a die (press g to see grade): ", player_name[player]);
-    c = getchar();
-    if (c == EOF)
-        return -1;
-    if (c != '\n')
-        clearInputBuffer();
+    while (1)
+    {
+        printf("%s's turn. Press Enter to roll a die (press g to see grade): ", player_name[player]);
+        c = waitEnter();
+        if (c < 0)
+            return -1;
 
-    if (c == 'g' || c == 'G')
-        printGrades(player);
+        if (c == 'g' || c == 'G')
+            printGrades(player); //성적을 보여준 뒤 다시 주사위 굴리기를 물어봄
+        else
+            break;
+    }
 
     return (rand()%MAX_DIE + 1);
 }
@@ -221,11 +240,9 @@ static int askTakeLecture(int player)
     while (1)
     {
         printf("%s, take the lecture? (t: take / d: drop) : ", player_name[player]);
-        c = getchar();
-        if (c == EOF)
-            return 0;
-        if (c != '\n')
-            clearInputBuffer();
+        c = waitEnter();
+        if (c < 0)
+            return 0; //입력이 끝났으면 드랍으로 처리
 
         if (c == 't' || c == 'T')
             return 1;
@@ -255,17 +272,20 @@ void doExperiment(int player, int die)
     int cost = smmObj_getObjectEnergy(labPtr);
 
     player_energy[player] -= cost;
-    printf("-> experiment at %s : die %i (threshold %i), energy -%i (energy %i)\n",
-           smmObj_getObjectName(labPtr), die, player_expThreshold[player], cost, player_energy[player]);
+    printf("-> experiment at %s : energy -%i (energy %i)\n",
+           smmObj_getObjectName(labPtr), cost, player_energy[player]);
 
+    //성공 조건 : 주사위 눈 >= 성공 기준값
     if (die >= player_expThreshold[player])
     {
         player_isExperiment[player] = 0;
-        printf("-> experiment succeeded! %s can move from the next turn.\n", player_name[player]);
+        printf("-> die %i >= threshold %i : experiment succeeded! %s can move from the next turn.\n",
+               die, player_expThreshold[player], player_name[player]);
     }
     else
     {
-        printf("-> experiment failed... %s stays in the laboratory.\n", player_name[player]);
+        printf("-> die %i < threshold %i : experiment failed... %s stays in the laboratory.\n",
+               die, player_expThreshold[player], player_name[player]);
     }
 }
 
@@ -318,33 +338,35 @@ void actionNode(int player)
                    smmObj_getObjectName(nodePtr), energy, player_energy[player]);
             break;
 
-        //보충 찬스 : 음식카드를 랜덤으로 한 장 골라 에너지를 더함
+        //보충 찬스 : Enter를 누르면 음식카드를 랜덤으로 한 장 뽑아 에너지를 더함
         case SMMNODE_TYPE_FOODCHANCE:
         {
             void* foodPtr;
 
             if (food_nr == 0)
                 break;
+            printf("-> food chance! Press Enter to draw a food card: ");
+            waitEnter();
+
             foodPtr = smmdb_getData(LISTNO_FOODCARD, rand() % food_nr);
             player_energy[player] += smmObj_getObjectEnergy(foodPtr);
-            printf("-> %s picked a food card : %s! energy %+i (energy %i)\n", player_name[player],
+            printf("-> %s drew a food card : %s! energy %+i (energy %i)\n", player_name[player],
                    smmObj_getObjectName(foodPtr), smmObj_getObjectEnergy(foodPtr), player_energy[player]);
             break;
         }
 
-        //축제 : 축제카드를 랜덤으로 한 장 골라 미션 수행
+        //축제 : Enter를 누르면 축제카드를 랜덤으로 한 장 뽑아 미션 수행
         case SMMNODE_TYPE_FESTIVAL:
         {
-            int c;
-
             if (festival_nr == 0)
                 break;
-            printf("-> %s picked a festival card. MISSION : %s\n", player_name[player],
+            printf("-> festival! Press Enter to draw a festival card: ");
+            waitEnter();
+
+            printf("-> %s drew a festival card. MISSION : %s\n", player_name[player],
                    smmObj_getObjectName(smmdb_getData(LISTNO_FESTCARD, rand() % festival_nr)));
             printf("   Press Enter when the mission is done: ");
-            c = getchar();
-            if (c != '\n' && c != EOF)
-                clearInputBuffer();
+            waitEnter();
             break;
         }
 
